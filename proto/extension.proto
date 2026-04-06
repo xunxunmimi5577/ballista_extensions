@@ -23,7 +23,8 @@ import "datafusion_common.proto";
 // logical plan messages which can be sent across 
 message LMessage {
     oneof Extension {
-        LSample sample = 1; 
+        LSample sample = 1;
+        LMapPartitions map_partitions = 2;
     }
 }
 
@@ -42,11 +43,23 @@ message PMessage {
     oneof Extension {
         bytes opaque = 1;
         PSample sample = 2;
-        
+        PMapPartitions map_partitions = 3;
     }
 }
 
 message PSample {
     float fraction = 1;
     optional int64 seed = 2;
+}
+
+message LMapPartitions {
+    string func_name = 1;
+    bytes func_binary = 2;  // wasm or so binary content
+    string func_type = 3;   // "wasm" or "so"
+}
+
+message PMapPartitions {
+    string func_name = 1;
+    bytes func_binary = 2;  // wasm or so binary content
+    string func_type = 3;   // "wasm" or "so"
 }

@@ -16,7 +16,12 @@ use datafusion::{
     physical_planner::{DefaultPhysicalPlanner, ExtensionPlanner, PhysicalPlanner},
 };
 
-use crate::{logical::sample_extension::Sample, physical::sample_exec::SampleExec};
+use crate::{
+    logical::map_partitions_extension::MapPartitions,
+    logical::sample_extension::Sample,
+    physical::map_partitions_exec::MapPartitionsExec,
+    physical::sample_exec::SampleExec,
+};
 
 pub struct QueryPlannerWithExtensions {
     inner: DefaultPhysicalPlanner,
@@ -76,6 +81,20 @@ impl ExtensionPlanner for CustomPlannerExtension {
             //  for sake of simplicity will omit it
 
             Ok(Some(node))
+        } else if let Some(MapPartitions { func_name, func_binary, func_type, .. }) =
+            node.as_any().downcast_ref::<MapPartitions>()
+        {
+            let input = physical_inputs
+                .first()
+                .ok_or(DataFusionError::Plan("expected single input".to_string()))?
+                .clone();
+            let exec = MapPartitionsExec::new(
+                func_name.clone(),
+                func_binary.clone(),
+                func_type.clone(),
+                input,
+            );
+            Ok(Some(Arc::new(exec)))
         } else {
             Ok(None)
         }

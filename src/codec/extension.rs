@@ -32,9 +32,14 @@ use datafusion_proto::{
 };
 use prost::Message;
 
-use crate::{logical::sample_extension::Sample, physical::sample_exec::SampleExec};
+use crate::{
+    logical::map_partitions_extension::MapPartitions,
+    logical::sample_extension::Sample,
+    physical::map_partitions_exec::MapPartitionsExec,
+    physical::sample_exec::SampleExec,
+};
 
-use super::messages::{LMessage, LSample, PMessage, PSample, l_message::Extension};
+use super::messages::{LMessage, LMapPartitions, PMessage, PMapPartitions, LSample, PSample, l_message::Extension as LExt, p_message::Extension as PExt};
 
 #[derive(Debug, Default)]
 pub struct ExtendedBallistaLogicalCodec {
@@ -55,7 +60,7 @@ impl LogicalExtensionCodec for ExtendedBallistaLogicalCodec {
             LMessage::decode(buf).map_err(|e| DataFusionError::Internal(e.to_string()))?;
 
         match message.extension {
-            Some(Extension::Sample(sample)) => {
+            Some(LExt::Sample(sample)) => {
                 let node = Arc::new(Sample {
                     input: inputs
                         .first()
@@ -65,6 +70,18 @@ impl LogicalExtensionCodec for ExtendedBallistaLogicalCodec {
                     fraction: sample.fraction,
                 });
 
+                Ok(datafusion::logical_expr::Extension { node })
+            }
+            Some(LExt::MapPartitions(mp)) => {
+                let node = Arc::new(MapPartitions {
+                    func_name: mp.func_name.clone(),
+                    func_binary: mp.func_binary.clone(),
+                    func_type: mp.func_type.clone(),
+                    input: inputs
+                        .first()
+                        .ok_or(DataFusionError::Plan("expected input".to_string()))?
+                        .clone(),
+                });
                 Ok(datafusion::logical_expr::Extension { node })
             }
             None => plan_err!("Can't cast logical extension "),
@@ -82,13 +99,28 @@ impl LogicalExtensionCodec for ExtendedBallistaLogicalCodec {
                 fraction: *fraction,
             };
             let message = LMessage {
-                extension: Some(super::messages::l_message::Extension::Sample(sample)),
+                extension: Some(LExt::Sample(sample)),
             };
 
             message
                 .encode(buf)
                 .map_err(|e| DataFusionError::Internal(e.to_string()))?;
 
+            Ok(())
+        } else if let Some(MapPartitions { func_name, func_binary, func_type, .. }) =
+            node.node.as_any().downcast_ref::<MapPartitions>()
+        {
+            let mp = LMapPartitions {
+                func_name: func_name.clone(),
+                func_binary: func_binary.clone(),
+                func_type: func_type.clone(),
+            };
+            let message = LMessage {
+                extension: Some(LExt::MapPartitions(mp)),
+            };
+            message
+                .encode(buf)
+                .map_err(|e| DataFusionError::Internal(e.to_string()))?;
             Ok(())
         } else {
             self.inner.try_encode(node, buf)
@@ -139,9 +171,9 @@ impl PhysicalExtensionCodec for ExtendedBallistaPhysicalCodec {
             PMessage::decode(buf).map_err(|e| DataFusionError::Internal(e.to_string()))?;
 
         match message.extension {
-            Some(super::messages::p_message::Extension::Sample(PSample {
-                fraction, seed, ..
-            })) => {
+            Some(PExt::Sample(PSample {
+                                                                   fraction, seed, ..
+                                                               })) => {
                 let input = inputs
                     .first()
                     .ok_or(DataFusionError::Plan("expected input".to_string()))?
@@ -152,7 +184,23 @@ impl PhysicalExtensionCodec for ExtendedBallistaPhysicalCodec {
                 Ok(node)
             }
 
-            Some(super::messages::p_message::Extension::Opaque(opaque)) => {
+            Some(PExt::MapPartitions(PMapPartitions { func_name, func_binary, func_type })) => {
+                let input = inputs
+                    .first()
+                    .ok_or(DataFusionError::Plan("expected input".to_string()))?
+                    .clone();
+
+                let node = Arc::new(MapPartitionsExec::new(
+                    func_name,
+                    func_binary,
+                    func_type,
+                    input,
+                ));
+
+                Ok(node)
+            }
+
+            Some(PExt::Opaque(opaque)) => {
                 self.inner.try_decode(&opaque, inputs, registry)
             }
             None => plan_err!("Can't cast physical extension "),
@@ -167,7 +215,7 @@ impl PhysicalExtensionCodec for ExtendedBallistaPhysicalCodec {
         if let Some(SampleExec { fraction, seed, .. }) = node.as_any().downcast_ref::<SampleExec>()
         {
             let message = PMessage {
-                extension: Some(super::messages::p_message::Extension::Sample(PSample {
+                extension: Some(PExt::Sample(PSample {
                     fraction: *fraction,
                     seed: *seed,
                 })),
@@ -178,6 +226,21 @@ impl PhysicalExtensionCodec for ExtendedBallistaPhysicalCodec {
                 .map_err(|e| DataFusionError::Internal(e.to_string()))?;
 
             Ok(())
+        } else if let Some(MapPartitionsExec { func_name, func_binary, func_type, .. }) =
+            node.as_any().downcast_ref::<MapPartitionsExec>()
+        {
+            let mp = PMapPartitions {
+                func_name: func_name.clone(),
+                func_binary: func_binary.clone(),
+                func_type: func_type.clone(),
+            };
+            let message = PMessage {
+                extension: Some(PExt::MapPartitions(mp)),
+            };
+            message
+                .encode(buf)
+                .map_err(|e| DataFusionError::Internal(e.to_string()))?;
+            Ok(())
         } else {
             let mut opaque = vec![];
             self.inner
@@ -185,7 +248,7 @@ impl PhysicalExtensionCodec for ExtendedBallistaPhysicalCodec {
                 .map_err(|e| DataFusionError::Internal(e.to_string()))?;
 
             let message = PMessage {
-                extension: Some(super::messages::p_message::Extension::Opaque(opaque)),
+                extension: Some(PExt::Opaque(opaque)),
             };
 
             message
