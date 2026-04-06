@@ -13,9 +13,9 @@ ballista-scheduler = { version = "52", default-features=false, features = ["buil
 ballista-executor = { version = "52" }
 ballista-core = { version = "52" }
 
-datafusion = { version = "52" }
-datafusion-proto = { version = "52" }
-datafusion-proto-common = { version = "52" }
+datafusion = { version = "53" }
+datafusion-proto = { version = "53" }
+datafusion-proto-common = { version = "53" }
 
 futures = { version = "0.3" }
 futures-util = { version = "0.3" }
